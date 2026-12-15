@@ -1122,8 +1122,18 @@
             }
         }
 
+        function normalizeLng(lng) {
+            const value = Number(lng);
+            if (!Number.isFinite(value)) return value;
+            return ((value + 180) % 360 + 360) % 360 - 180;
+        }
+
         async function initMap() {
-            map = L.map('map', { zoomControl: false, doubleClickZoom: false }).setView([-27.4705, 153.0260], 12);
+            map = L.map('map', {
+                zoomControl: false,
+                doubleClickZoom: false,
+                worldCopyJump: true,
+            }).setView([-27.4705, 153.0260], 12);
             L.control.zoom({ position: 'topright' }).addTo(map);
             drawnLayerGroup.addTo(map);
             driveLayerGroup = L.layerGroup().addTo(map);
@@ -1172,7 +1182,7 @@
             if (notify && (driveUiState === 'playing' || driveUiState === 'paused')) {
                 stopDriveQuiet();
             }
-            selectedCoords = { lat: Number(lat), lng: Number(lng) };
+            selectedCoords = { lat: Number(lat), lng: normalizeLng(lng) };
             if (!pinMarker) {
                 pinMarker = L.marker([selectedCoords.lat, selectedCoords.lng], { draggable: true }).addTo(map);
                 pinMarker.on('dragend', (ev) => {
@@ -1647,7 +1657,7 @@
         }
 
         function setDrivePoint(which, lat, lng, label) {
-            const point = { lat: Number(lat), lng: Number(lng) };
+            const point = { lat: Number(lat), lng: normalizeLng(lng) };
             const text = label || `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
             if (which === 'start') {
                 driveFollowsCurrent = false;
@@ -1752,7 +1762,7 @@
                 applyCurrentStart(null);
                 return;
             }
-            currentSimulated = { lat: Number(pos.lat), lng: Number(pos.lng), source: pos.source || null };
+            currentSimulated = { lat: Number(pos.lat), lng: normalizeLng(pos.lng), source: pos.source || null };
             if (pos.pan) placePin(currentSimulated.lat, currentSimulated.lng, true, false);
             else placePin(currentSimulated.lat, currentSimulated.lng, false, false);
             if (typeof pos.accuracy_m === 'number') syncAccuracySliders(pos.accuracy_m);
@@ -1992,6 +2002,8 @@
         }
 
         function addRouteWaypoint(lat, lng) {
+            lat = Number(lat);
+            lng = normalizeLng(lng);
             const prev = routePoints.length ? routePoints[routePoints.length - 1] : null;
             routePoints.push([lat, lng]);
             updateRouteCounter();
@@ -2460,6 +2472,8 @@
         }
 
         function pushTripStop(stop) {
+            stop.lat = Number(stop.lat);
+            stop.lng = normalizeLng(stop.lng);
             if (!stop.id) stop.id = tripStopId();
             if (stop.direct == null) stop.direct = stop.mode === 'walk' && tripDirect;
             if (!stop.dwell_mode) stop.dwell_mode = tripDwellMode;
@@ -2609,7 +2623,7 @@
                 stops: tripStops.map((stop) => ({
                     id: stop.id,
                     lat: stop.lat,
-                    lng: stop.lng,
+                    lng: normalizeLng(stop.lng),
                     label: stop.label,
                     mode: stop.mode || 'drive',
                     dwell_minutes: Number(stop.dwell_minutes) || 0,
@@ -2814,7 +2828,7 @@
                     const ll = ev.target.getLatLng();
                     if (!tripStops[index]) return;
                     tripStops[index].lat = ll.lat;
-                    tripStops[index].lng = ll.lng;
+                    tripStops[index].lng = normalizeLng(ll.lng);
                     noteTripStructure(index);
                 });
                 bounds.push([stop.lat, stop.lng]);
@@ -2982,7 +2996,7 @@
             if (map) map.getContainer().style.cursor = '';
             if (!stop) return;
             stop.lat = Number(lat);
-            stop.lng = Number(lng);
+            stop.lng = normalizeLng(lng);
             noteTripStructure(tripSelected);
         }
 
@@ -2995,7 +3009,7 @@
             const coord = q.match(/^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/);
             if (coord) {
                 stop.lat = parseFloat(coord[1]);
-                stop.lng = parseFloat(coord[2]);
+                stop.lng = normalizeLng(coord[2]);
                 input.value = '';
                 noteTripStructure(tripSelected);
                 return;
@@ -3009,7 +3023,7 @@
                 }
                 const choose = (item) => {
                     stop.lat = parseFloat(item.lat);
-                    stop.lng = parseFloat(item.lon);
+                    stop.lng = normalizeLng(item.lon);
                     if (!document.getElementById('tripEditLabel').value.trim()) stop.label = item.display_name;
                     else stop.label = document.getElementById('tripEditLabel').value.trim();
                     input.value = '';
@@ -3075,7 +3089,7 @@
                 tripStops = data.stops.map((stop) => ({
                     id: stop.id,
                     lat: stop.lat,
-                    lng: stop.lng,
+                    lng: normalizeLng(stop.lng),
                     label: stop.label,
                     mode: stop.mode,
                     dwell_minutes: stop.dwell_minutes,

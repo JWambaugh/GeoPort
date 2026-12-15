@@ -21,6 +21,11 @@ it is what `status` reports as `position`. The map pin shows the same point.
 `drive` with no `from` starts there, so "go to A" then "go to B" continues
 from wherever the previous move stopped, paused, or finished.
 
+Longitude is folded into [-180, 180] before it is checked. A map click
+after panning across the antimeridian can arrive as 238.9 instead of
+-121.1; that is the same place, and it is accepted. Latitude still has to
+be inside [-90, 90].
+
 iOS location simulation accepts only latitude and longitude
 (`simulateLocationWithLatitude:longitude:`). There is no horizontal-accuracy
 field. `accuracy_m` is a smooth wander around the fix (0 means exact, max

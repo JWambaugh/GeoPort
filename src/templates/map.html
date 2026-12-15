@@ -707,7 +707,8 @@ async function initializeMap(userLocale) {
 
     // Create the map instance after obtaining coordinates
     map = L.map('map', {
-        keyboard: false // Disable keyboard navigation
+        keyboard: false, // Disable keyboard navigation
+        worldCopyJump: true
     });
 
     // Load dynamic map overlays from /api/map_layers (live-updatable via GitHub MAP_LAYERS.json or ~/.geoport/map_layers.json!)
@@ -885,7 +886,7 @@ function leafletToGeoJSON() {
                     type: "Feature",
                     geometry: {
                         type: "Point",
-                        coordinates: [layer.getLatLng().lng, layer.getLatLng().lat]
+                        coordinates: [normalizeLng(layer.getLatLng().lng), layer.getLatLng().lat]
                     },
                     properties: properties // Add marker properties
                 });
@@ -897,7 +898,7 @@ function leafletToGeoJSON() {
                     geometry: {
                         type: "LineString",
                         coordinates: layer.getLatLngs().map(function(coord) {
-                            return [coord.lng, coord.lat];
+                            return [normalizeLng(coord.lng), coord.lat];
                         })
                     },
                     properties: {
@@ -1321,7 +1322,7 @@ function calculateRoute(startPoint, endPoint) {
             }
             coordinates.forEach(function(c, idx) {
                 if (idx === 0 && lineLatLngs.length > 0) return;
-                lineLatLngs.push([c.lat, c.lng]);
+                lineLatLngs.push([c.lat, normalizeLng(c.lng)]);
             });
         }
     }).addTo(drawnItems);
@@ -1470,8 +1471,18 @@ let currentLayer = null;
 
 
 
+// Leaflet leaves longitude unwrapped after a pan past the antimeridian.
+function normalizeLng(lng) {
+    const value = Number(lng);
+    if (!Number.isFinite(value)) return value;
+    return ((value + 180) % 360 + 360) % 360 - 180;
+}
+
 // Function to set coordinates
 function setCoordinates(lat, lng) {
+    lat = Number(lat);
+    lng = normalizeLng(lng);
+    if (marker) marker.setLatLng([lat, lng]);
     document.getElementById('coordinates').value = lat + ', ' + lng;
     updateSetLocationButtonStatus();
     updateStopLocationButtonStatus(); // Add this line to update the Stop Location button status
@@ -1502,8 +1513,9 @@ async function searchLocation(input, userLocale) {
     const coordMatch = trimmed.match(/^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/);
     if (coordMatch) {
         const lat = parseFloat(coordMatch[1]);
-        const lng = parseFloat(coordMatch[2]);
-        if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+        let lng = parseFloat(coordMatch[2]);
+        if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90) {
+            lng = normalizeLng(lng);
             if (!marker) {
                 marker = L.marker([lat, lng], { draggable: true }).addTo(map);
                 marker.on('dragend', handleMarkerDragEnd);
@@ -1547,7 +1559,7 @@ function onEachFeature(feature, layer) {
     // Store latlngs for lines (polylines)
     if (layer instanceof L.Polyline) {
                 layer.getLatLngs().forEach(function(latLng) {
-                    lineLatLngs.push([latLng.lat, latLng.lng]);
+                    lineLatLngs.push([latLng.lat, normalizeLng(latLng.lng)]);
                 });
             }
             // You can also handle other types of features if needed
@@ -1700,7 +1712,7 @@ function saveActiveMarker() {
         type: "Feature",
         geometry: {
             type: "Point",
-            coordinates: [marker.getLatLng().lng, marker.getLatLng().lat]
+            coordinates: [normalizeLng(marker.getLatLng().lng), marker.getLatLng().lat]
         },
         properties: {
             name: newNameInput.value,

@@ -13,7 +13,7 @@ import requests
 from flask import jsonify, request
 
 from geoport.config import logger
-from geoport.core.models import Coordinate
+from geoport.core.models import normalize_latlng
 from geoport.services.accuracy import MAX_ACCURACY_M
 from geoport.services.drive import USER_AGENT, DriveRouteError, _google_key_from, _stops_enabled, _stops_seed
 
@@ -44,9 +44,7 @@ def geocode_address(query: str, http: Any = None, limit: int = 5) -> list[dict[s
     results = []
     for item in payload:
         try:
-            lat = float(item['lat'])
-            lng = float(item['lon'])
-            Coordinate(latitude=lat, longitude=lng).validate()
+            lat, lng = normalize_latlng(item['lat'], item['lon'])
         except (KeyError, TypeError, ValueError):
             continue
         results.append({
@@ -75,7 +73,10 @@ def resolve_place(value: Any, geocoder: Callable[[str], list[dict[str, Any]]]) -
             lng = float(place['lng'])
         except (KeyError, TypeError, ValueError) as exc:
             raise DriveRouteError('lat and lng must be numbers') from exc
-        Coordinate(latitude=lat, longitude=lng).validate()
+        try:
+            lat, lng = normalize_latlng(lat, lng)
+        except ValueError as exc:
+            raise DriveRouteError(str(exc)) from exc
         label = place.get('label') or f'{lat:.5f}, {lng:.5f}'
         return lat, lng, str(label)
     address = place.get('address') or place.get('q') or place.get('query')
@@ -83,7 +84,8 @@ def resolve_place(value: Any, geocoder: Callable[[str], list[dict[str, Any]]]) -
         raise DriveRouteError('Place needs lat/lng or address')
     hits = geocoder(str(address))
     hit = hits[0]
-    return float(hit['lat']), float(hit['lng']), str(hit.get('display_name') or address)
+    lat, lng = normalize_latlng(hit['lat'], hit['lng'])
+    return lat, lng, str(hit.get('display_name') or address)
 
 
 def resolve_endpoints(

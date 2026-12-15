@@ -37,7 +37,7 @@ import requests
 from flask import jsonify, request
 
 from geoport.config import logger
-from geoport.core.models import Coordinate
+from geoport.core.models import normalize_latlng
 
 EARTH_RADIUS_M = 6_371_000.0
 ACCEL_MPS2 = 2.4
@@ -377,8 +377,7 @@ def _point(value: Any) -> tuple[float, float]:
     else:
         lat = float(value[0])
         lng = float(value[1])
-    Coordinate(latitude=lat, longitude=lng).validate()
-    return lat, lng
+    return normalize_latlng(lat, lng)
 
 
 def parse_osrm_route(payload: dict[str, Any]) -> list[MicroEdge]:
@@ -1377,8 +1376,8 @@ class DriveService:
         stops_seed: Optional[int] = None,
         anchor_end: bool = True,
     ) -> DrivePlan:
-        Coordinate(latitude=start[0], longitude=start[1]).validate()
-        Coordinate(latitude=end[0], longitude=end[1]).validate()
+        start = normalize_latlng(start[0], start[1])
+        end = normalize_latlng(end[0], end[1])
         if haversine_m(start[0], start[1], end[0], end[1]) < 15:
             raise DriveRouteError('Start and destination are the same place')
         self.stop()
@@ -1623,8 +1622,10 @@ def _parse_latlng(value: Any, label: str) -> tuple[float, float]:
         lng = float(value['lng'])
     except (KeyError, TypeError, ValueError) as exc:
         raise DriveRouteError(f'{label} needs numeric lat and lng') from exc
-    Coordinate(latitude=lat, longitude=lng).validate()
-    return lat, lng
+    try:
+        return normalize_latlng(lat, lng)
+    except ValueError as exc:
+        raise DriveRouteError(str(exc)) from exc
 
 
 def _google_key_from(body: dict[str, Any]) -> str:

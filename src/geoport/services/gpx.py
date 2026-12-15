@@ -2,6 +2,7 @@
 from __future__ import annotations
 from typing import Any
 import gpxpy
+from geoport.core.models import normalize_latlng
 class GPXService:
     """Parses GPX XML files into ordered `[{\"lat\": float, \"lng\": float}, ...]` coordinate lists."""
     @staticmethod
@@ -14,14 +15,17 @@ class GPXService:
             for track in gpx.tracks:
                 for segment in track.segments:
                     for pt in segment.points:
-                        points.append({'lat': float(pt.latitude), 'lng': float(pt.longitude)})
+                        lat, lng = normalize_latlng(pt.latitude, pt.longitude)
+                        points.append({'lat': lat, 'lng': lng})
             if not points:
                 for route in gpx.routes:
                     for pt in route.points:
-                        points.append({'lat': float(pt.latitude), 'lng': float(pt.longitude)})
+                        lat, lng = normalize_latlng(pt.latitude, pt.longitude)
+                        points.append({'lat': lat, 'lng': lng})
             if not points:
                 for wpt in gpx.waypoints:
-                    points.append({'lat': float(wpt.latitude), 'lng': float(wpt.longitude)})
+                    lat, lng = normalize_latlng(wpt.latitude, wpt.longitude)
+                    points.append({'lat': lat, 'lng': lng})
             if not points:
                 raise ValueError('No track points, route points, or waypoints found in GPX file')
             else:

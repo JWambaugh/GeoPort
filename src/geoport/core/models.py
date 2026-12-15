@@ -1,18 +1,41 @@
 """Domain models for GeoPort v5."""
 from __future__ import annotations
+import math
 from dataclasses import dataclass, field
 from typing import Any, Optional
+
+
+def wrap_longitude(lng: float) -> float:
+    """Fold a finite longitude into [-180, 180].
+
+    Leaflet keeps longitudes unwrapped after a pan across the antimeridian,
+    so a click in California can arrive as 238.9 instead of -121.1. 180 and
+    -180 are the same meridian; both land on -180.
+    """
+    value = float(lng)
+    if not math.isfinite(value):
+        raise ValueError(f'Longitude is not finite: {lng}')
+    return ((value + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
+
+
+def normalize_latlng(lat: float, lng: float) -> tuple[float, float]:
+    """Validate latitude and return longitude wrapped into [-180, 180]."""
+    coord = Coordinate(latitude=float(lat), longitude=float(lng))
+    coord.validate()
+    return coord.latitude, coord.longitude
+
+
 @dataclass(slots=True)
 class Coordinate:
     """Geographic coordinate in WGS84 decimal degrees."""
     latitude: float
     longitude: float
     def validate(self) -> None:
-        if not (-90.0) <= self.latitude <= 90.0:
+        latitude = float(self.latitude)
+        if not math.isfinite(latitude) or not (-90.0) <= latitude <= 90.0:
             raise ValueError(f'Latitude out of range [-90, 90]: {self.latitude}')
-        else:
-            if not (-180.0) <= self.longitude <= 180.0:
-                raise ValueError(f'Longitude out of range [-180, 180]: {self.longitude}')
+        self.latitude = latitude
+        self.longitude = wrap_longitude(self.longitude)
     def to_dict(self) -> dict[str, float]:
         return {'lat': self.latitude, 'lng': self.longitude}
 @dataclass(slots=True)

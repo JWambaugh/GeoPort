@@ -23,7 +23,7 @@ import requests
 from flask import jsonify, request
 
 from geoport.config import get_geoport_state_dir, logger
-from geoport.core.models import Coordinate
+from geoport.core.models import normalize_latlng
 from geoport.services.control import api_access_allowed, resolve_place
 from geoport.services.drive import (
     USER_AGENT,
@@ -478,10 +478,14 @@ class TripStop:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> 'TripStop':
         road = raw.get('road') or {}
+        lat, lng = normalize_latlng(raw['lat'], raw['lng'])
+        road_lat = road_lng = None
+        if isinstance(road, dict) and road.get('lat') is not None and road.get('lng') is not None:
+            road_lat, road_lng = normalize_latlng(road['lat'], road['lng'])
         return cls(
             id=str(raw.get('id') or _new_id()),
-            lat=float(raw['lat']),
-            lng=float(raw['lng']),
+            lat=lat,
+            lng=lng,
             label=str(raw.get('label') or ''),
             mode='walk' if raw.get('mode') == 'walk' else 'drive',
             dwell_s=float(raw.get('dwell_s') or 0),
@@ -492,8 +496,8 @@ class TripStop:
             wander_mps=float(raw.get('wander_mps') or WANDER_DEFAULT_MPS),
             wander_radius_m=float(raw.get('wander_radius_m') or WANDER_DEFAULT_RADIUS_M),
             address=raw.get('address'),
-            road_lat=road.get('lat') if isinstance(road, dict) else None,
-            road_lng=road.get('lng') if isinstance(road, dict) else None,
+            road_lat=road_lat,
+            road_lng=road_lng,
             parts=list(raw.get('parts') or []),
             distance_m=float(raw.get('distance_m') or 0),
             travel_s=float(raw.get('travel_s') or 0),
@@ -1280,7 +1284,10 @@ class TripService:
                 lng = float(item['lng'])
             except (KeyError, TypeError, ValueError) as exc:
                 raise DriveRouteError('lat and lng must be numbers') from exc
-            Coordinate(latitude=lat, longitude=lng).validate()
+            try:
+                lat, lng = normalize_latlng(lat, lng)
+            except ValueError as exc:
+                raise DriveRouteError(str(exc)) from exc
             if not label:
                 label = str(address) if address else f'{lat:.5f}, {lng:.5f}'
         else:
@@ -2180,7 +2187,10 @@ class TripService:
                 data['lng'] = float(patch.get('lng', data['lng']))
             except (TypeError, ValueError) as exc:
                 raise DriveRouteError('lat and lng must be numbers') from exc
-            Coordinate(latitude=data['lat'], longitude=data['lng']).validate()
+            try:
+                data['lat'], data['lng'] = normalize_latlng(data['lat'], data['lng'])
+            except ValueError as exc:
+                raise DriveRouteError(str(exc)) from exc
         data['id'] = stop.id
         return data
 
@@ -2291,10 +2301,10 @@ class TripService:
         self._in_car = bool(data.get('in_car', True))
         car = data.get('car') or {}
         if isinstance(car, dict) and car.get('lat') is not None:
-            self._car = (float(car['lat']), float(car['lng']))
+            self._car = normalize_latlng(car['lat'], car['lng'])
         origin = data.get('origin') or {}
         if isinstance(origin, dict) and origin.get('lat') is not None:
-            self.origin = (float(origin['lat']), float(origin['lng']))
+            self.origin = normalize_latlng(origin['lat'], origin['lng'])
         self.include_stops = bool(data.get('include_stops', True))
         self.offset = float(data.get('speed_offset_pct') or 0)
         self.walk_speed = float(data.get('walk_speed_mps') or WALK_MPS)
