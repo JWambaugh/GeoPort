@@ -1101,11 +1101,28 @@ class TripService:
 
     def library(self) -> dict[str, Any]:
         saved = self._read_library()
-        names = [
-            {'name': name, 'saved_at': item.get('saved_at'), 'stops': len(item.get('stops') or [])}
-            for name, item in sorted(saved.items())
-        ]
-        return {'ok': True, 'trips': names}
+        trips = []
+        for index, (name, item) in enumerate(sorted(saved.items()), start=1):
+            trips.append({
+                'index': index,
+                'name': name,
+                'saved_at': item.get('saved_at'),
+                'stops': len(item.get('stops') or []),
+            })
+        return {'ok': True, 'trips': trips}
+
+    def _library_name(self, name: str) -> str:
+        """Resolve a saved trip. An exact name wins; otherwise a 1-based index from ``library()``."""
+        cleaned = _clean_name(name)
+        saved = self._read_library()
+        if cleaned in saved:
+            return cleaned
+        if cleaned.isdigit():
+            names = sorted(saved)
+            index = int(cleaned)
+            if 1 <= index <= len(names):
+                return names[index - 1]
+        raise DriveRouteError(f'No saved trip named {cleaned}', status=404)
 
     def save_named(self, name: str) -> dict[str, Any]:
         cleaned = _clean_name(name)
@@ -1123,7 +1140,7 @@ class TripService:
         return {'ok': True, 'name': cleaned, 'stops': len(self.stops)}
 
     def load_named(self, name: str, start: bool = False) -> dict[str, Any]:
-        cleaned = _clean_name(name)
+        cleaned = self._library_name(name)
         saved = self._read_library()
         item = saved.get(cleaned)
         if not isinstance(item, dict):

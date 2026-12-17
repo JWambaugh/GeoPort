@@ -518,6 +518,36 @@ class TripPlanTests(unittest.TestCase):
         self.assertEqual(loaded['loaded'], 'errands')
         self.assertEqual(loaded['stop_count'], 4)
         self.assertEqual(loaded['stops'][0]['label'], 'Target')
+        listed = self.trip.library()['trips']
+        self.assertEqual(listed[0]['name'], 'errands')
+        self.assertEqual(listed[0]['index'], 1)
+        self.assertEqual(listed[0]['stops'], 4)
+
+    def test_library_index_loads_the_sorted_trip_unless_the_name_matches(self) -> None:
+        first = self._body()
+        first['stops'] = [first['stops'][0]]
+        self.trip.plan_body(first)
+        self.trip.save_named('Zulu')
+        second = self._body()
+        second['stops'] = [second['stops'][3]]
+        self.trip.plan_body(second)
+        self.trip.save_named('Alpha')
+        listing = self.trip.library()['trips']
+        self.assertEqual([item['name'] for item in listing], ['Alpha', 'Zulu'])
+        self.assertEqual([item['index'] for item in listing], [1, 2])
+        self.assertEqual(self.trip.load_named('1', start=False)['loaded'], 'Alpha')
+        self.assertEqual(self.trip.load_named('1', start=False)['stops'][0]['label'], 'Costco')
+        self.assertEqual(self.trip.load_named('2', start=False)['loaded'], 'Zulu')
+        self.assertEqual(self.trip.load_named('2', start=False)['stops'][0]['label'], 'Target')
+        self.assertEqual(self.trip.load_named('Zulu', start=False)['loaded'], 'Zulu')
+        numbered = self._body()
+        numbered['stops'] = [numbered['stops'][1]]
+        self.trip.plan_body(numbered)
+        self.trip.save_named('1')
+        self.assertEqual(self.trip.load_named('1', start=False)['loaded'], '1')
+        self.assertEqual(self.trip.load_named('1', start=False)['stops'][0]['label'], 'Lot pin')
+        with self.assertRaises(DriveRouteError):
+            self.trip.load_named('9')
 
     def test_reconnect_stays_armed_during_a_dwell(self) -> None:
         self.assertEqual(reconnect_drive_state('finished', 'playing'), 'playing')

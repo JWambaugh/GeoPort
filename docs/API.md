@@ -230,12 +230,13 @@ position. A dropped device does not pause the trip clock; auto-reconnect
 keeps retrying through drives and dwells. `status.trip` is a short summary:
 state, phase, the "Dwelling at …" line, dwell remaining, and ETA.
 
-Named trips live in `~/.geoport/trips.json`.
+Named trips live in `~/.geoport/trips.json`. `GET /api/v1/trip/library` lists them in name order, with a 1-based `index`, the stop count, and `saved_at`. The Trip card uses that list. `trip load 2` loads the second name in that list. If a trip is actually named `2`, that name wins.
 
 ```bash
 ./scripts/geoportctl trip save errands
 ./scripts/geoportctl trip library
 ./scripts/geoportctl trip load errands
+./scripts/geoportctl trip load 1
 curl -sS -H 'Content-Type: application/json' \
   -d '{"name":"errands","start":false}' \
   "$GEOPORT_URL/api/v1/trip/library/load"

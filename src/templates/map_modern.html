@@ -216,6 +216,7 @@
             outline: none; transition: border-color 0.18s ease;
         }
         select:focus, input:focus { border-color: var(--accent); }
+        #tripLibrarySelect option { background: var(--bg-panel); color: var(--text-primary); }
 
         .btn-row { display: flex; gap: 8px; }
         .btn {
@@ -679,6 +680,21 @@
                     <div style="font-size: 12.5px; color: var(--text-secondary); line-height: 1.45;">
                         Drive to a store, walk inside, wait, then head to the next stop. Walk legs stay near 1.3 m/s. Pins can be a pass-through or a timed stop.
                     </div>
+                    <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.4;">
+                        Saved trips load onto the map and wait. <b>Load</b> does not start the drive. Press <b>Start</b> when you want to go.
+                    </div>
+                    <select id="tripLibrarySelect" aria-label="Saved trips">
+                        <option value="">No saved trips</option>
+                    </select>
+                    <div class="btn-row">
+                        <button type="button" class="btn" onclick="loadNamedTrip()">Load</button>
+                        <button type="button" class="btn btn-danger" onclick="deleteNamedTrip()">Delete</button>
+                    </div>
+                    <div class="btn-row">
+                        <input type="text" id="tripSaveName" list="tripLibraryNames" placeholder="Save as…" aria-label="Name to save this trip" autocomplete="off">
+                        <button type="button" class="btn" onclick="saveNamedTrip()">Save</button>
+                    </div>
+                    <datalist id="tripLibraryNames"></datalist>
                     <div class="search-wrap">
                         <input type="text" id="tripSearch" placeholder="Address, place, or lat, lng" autocomplete="off">
                         <div class="search-results" id="tripSearchResults"></div>
@@ -785,11 +801,6 @@
                         <button type="button" class="btn" id="tripPauseBtn" onclick="tripPauseResume()">Pause</button>
                         <button type="button" class="btn" onclick="tripSkip()">Skip</button>
                         <button type="button" class="btn btn-danger" onclick="tripCancel()">Stop</button>
-                    </div>
-                    <div class="btn-row">
-                        <input type="text" id="tripSaveName" placeholder="Save as…" style="max-width: 46%;">
-                        <button type="button" class="btn" onclick="saveNamedTrip()">Save</button>
-                        <button type="button" class="btn" onclick="loadNamedTrip()">Load</button>
                     </div>
                 </div>
 
@@ -1084,6 +1095,7 @@
             document.getElementById('tab-' + tabId).classList.add('active');
             btnEl.classList.add('active');
             if (tabId !== 'routes' && drivePickTarget) setDrivePick(null);
+            if (tabId === 'routes') refreshTripLibrary();
         }
 
         function pickDefaultLayerForTheme(theme) {
@@ -2205,6 +2217,7 @@
             selectFuelRegion('QLD');
             hydrateStatus();
             hydrateTrip();
+            refreshTripLibrary();
             const openTab = new URLSearchParams(location.search).get('tab');
             if (openTab === 'routes') {
                 const routesBtn = Array.from(document.querySelectorAll('.tab-btn')).find((btn) => (btn.textContent || '').indexOf('Routes') !== -1);
@@ -2760,12 +2773,64 @@
                 return;
             }
             showToast(`Saved “${name}”`);
+            await refreshTripLibrary();
+            const select = document.getElementById('tripLibrarySelect');
+            if (select) select.value = data.name || name;
+        }
+
+        async function refreshTripLibrary() {
+            const select = document.getElementById('tripLibrarySelect');
+            const list = document.getElementById('tripLibraryNames');
+            if (!select) return;
+            const previous = select.value;
+            try {
+                const response = await fetch('/api/trip/library');
+                const data = await response.json();
+                const trips = (data && data.ok && data.trips) || [];
+                select.innerHTML = '';
+                if (list) list.innerHTML = '';
+                if (!trips.length) {
+                    const empty = document.createElement('option');
+                    empty.value = '';
+                    empty.textContent = 'No saved trips';
+                    select.appendChild(empty);
+                    select.disabled = true;
+                    return;
+                }
+                select.disabled = false;
+                const prompt = document.createElement('option');
+                prompt.value = '';
+                prompt.textContent = 'Choose a saved trip';
+                select.appendChild(prompt);
+                trips.forEach((trip) => {
+                    const option = document.createElement('option');
+                    option.value = trip.name;
+                    const count = Number(trip.stops) || 0;
+                    const stops = count === 1 ? '1 stop' : `${count} stops`;
+                    const when = formatLibraryWhen(trip.saved_at);
+                    option.textContent = when ? `${trip.name} · ${stops} · ${when}` : `${trip.name} · ${stops}`;
+                    select.appendChild(option);
+                    if (list) {
+                        const hint = document.createElement('option');
+                        hint.value = trip.name;
+                        list.appendChild(hint);
+                    }
+                });
+                if (previous && trips.some((trip) => trip.name === previous)) select.value = previous;
+            } catch (e) {}
+        }
+
+        function formatLibraryWhen(iso) {
+            if (!iso) return '';
+            const date = new Date(iso);
+            if (Number.isNaN(date.getTime())) return '';
+            return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
         }
 
         async function loadNamedTrip() {
-            const name = (document.getElementById('tripSaveName').value || '').trim();
+            const name = (document.getElementById('tripLibrarySelect').value || '').trim();
             if (!name) {
-                showToast('Type a saved trip name');
+                showToast('Choose a saved trip');
                 return;
             }
             const response = await fetch('/api/trip/library/load', {
@@ -2780,6 +2845,33 @@
             }
             applyTrip(data, true);
             showToast(`Loaded “${name}”`);
+        }
+
+        function deleteNamedTrip() {
+            const name = (document.getElementById('tripLibrarySelect').value || '').trim();
+            if (!name) {
+                showToast('Choose a saved trip');
+                return;
+            }
+            openModal('Delete saved trip?', `Remove “${name}” from the library. The trip on the map is left as it is.`, [
+                { label: 'Cancel', cls: 'btn' },
+                { label: 'Delete', cls: 'btn btn-danger', onClick: () => deleteNamedTripNow(name) },
+            ]);
+        }
+
+        async function deleteNamedTripNow(name) {
+            const response = await fetch('/api/trip/library', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name }),
+            });
+            const data = await response.json();
+            if (!response.ok || !data.ok) {
+                showToast(data.error || 'Could not delete that trip');
+                return;
+            }
+            await refreshTripLibrary();
+            showToast(`Deleted “${name}”`);
         }
 
         function formatTripWhen(iso) {

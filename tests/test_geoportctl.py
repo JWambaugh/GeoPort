@@ -70,6 +70,11 @@ class GeoportctlTests(unittest.TestCase):
         self.assertEqual(self.server.hits[1], (
             'POST', '/api/v1/trip/library/load', {'name': "O'Brien", 'start': True},
         ))
+        indexed = self.run_ctl('trip', 'load', '2')
+        self.assertEqual(indexed.returncode, 0, indexed.stderr)
+        self.assertEqual(self.server.hits[2], (
+            'POST', '/api/v1/trip/library/load', {'name': '2', 'start': False},
+        ))
 
     def test_create_flags_for_straight_walk_and_wander(self) -> None:
         result = self.run_ctl(
