@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from geoport.config import get_geoport_state_dir, logger
-from geoport.core.models import Coordinate
+from geoport.core.models import normalize_latlng
 from geoport.services.accuracy import GpsAccuracyModel
 from geoport.services.drive import EARTH_RADIUS_M
 
@@ -92,8 +92,8 @@ class PositionService:
         pan: bool = False,
     ) -> dict[str, Any]:
         """Remember ``lat, lng`` as the true point and publish the wandered fix."""
-        Coordinate(latitude=float(lat), longitude=float(lng)).validate()
-        fix = self._apply(float(lat), float(lng), source, device, step=step)
+        lat, lng = normalize_latlng(lat, lng)
+        fix = self._apply(lat, lng, source, device, step=step)
         if pan:
             fix['pan'] = True
         self._emit(fix)
@@ -277,13 +277,12 @@ class PositionService:
         if raw.get('lat') is None or raw.get('lng') is None:
             return
         try:
-            lat = float(raw['lat'])
-            lng = float(raw['lng'])
-            Coordinate(latitude=lat, longitude=lng).validate()
+            lat, lng = normalize_latlng(raw['lat'], raw['lng'])
+            true_lat = float(raw['true_lat']) if raw.get('true_lat') is not None else lat
+            true_lng = float(raw['true_lng']) if raw.get('true_lng') is not None else lng
+            true_lat, true_lng = normalize_latlng(true_lat, true_lng)
         except (TypeError, ValueError):
             return
-        true_lat = float(raw['true_lat']) if raw.get('true_lat') is not None else lat
-        true_lng = float(raw['true_lng']) if raw.get('true_lng') is not None else lng
         self.lat = lat
         self.lng = lng
         self.true_lat = true_lat

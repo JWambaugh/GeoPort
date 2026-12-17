@@ -13,7 +13,7 @@ import requests
 from flask import jsonify, request
 
 from geoport.config import logger
-from geoport.core.models import Coordinate
+from geoport.core.models import normalize_latlng
 from geoport.services.accuracy import MAX_ACCURACY_M
 from geoport.services.drive import USER_AGENT, DriveRouteError, _google_key_from, _stops_enabled, _stops_seed
 
@@ -44,9 +44,7 @@ def geocode_address(query: str, http: Any = None, limit: int = 5) -> list[dict[s
     results = []
     for item in payload:
         try:
-            lat = float(item['lat'])
-            lng = float(item['lon'])
-            Coordinate(latitude=lat, longitude=lng).validate()
+            lat, lng = normalize_latlng(item['lat'], item['lon'])
         except (KeyError, TypeError, ValueError):
             continue
         results.append({
@@ -75,7 +73,10 @@ def resolve_place(value: Any, geocoder: Callable[[str], list[dict[str, Any]]]) -
             lng = float(place['lng'])
         except (KeyError, TypeError, ValueError) as exc:
             raise DriveRouteError('lat and lng must be numbers') from exc
-        Coordinate(latitude=lat, longitude=lng).validate()
+        try:
+            lat, lng = normalize_latlng(lat, lng)
+        except ValueError as exc:
+            raise DriveRouteError(str(exc)) from exc
         label = place.get('label') or f'{lat:.5f}, {lng:.5f}'
         return lat, lng, str(label)
     address = place.get('address') or place.get('q') or place.get('query')
@@ -83,7 +84,8 @@ def resolve_place(value: Any, geocoder: Callable[[str], list[dict[str, Any]]]) -
         raise DriveRouteError('Place needs lat/lng or address')
     hits = geocoder(str(address))
     hit = hits[0]
-    return float(hit['lat']), float(hit['lng']), str(hit.get('display_name') or address)
+    lat, lng = normalize_latlng(hit['lat'], hit['lng'])
+    return lat, lng, str(hit.get('display_name') or address)
 
 
 def resolve_endpoints(
@@ -114,6 +116,22 @@ def resolve_endpoints(
         return current, (end_lat, end_lng), end_label
     start_lat, start_lng, _label = resolve_place(origin, geocoder)
     return (start_lat, start_lng), (end_lat, end_lng), end_label
+
+
+def _trip_summary(app: Any) -> Optional[dict[str, Any]]:
+    trip = app.extensions.get('geoport', {}).get('trip')
+    if trip is None:
+        return None
+    try:
+        return trip.summary()
+    except Exception:
+        return None
+
+
+def _stop_active_trip(app: Any) -> None:
+    trip = app.extensions.get('geoport', {}).get('trip')
+    if trip is not None and getattr(trip, 'active', False):
+        trip.stop(user=True)
 
 
 def register_control_api(
@@ -168,6 +186,7 @@ def register_control_api(
             'accuracy_m': fix.get('accuracy_m') or 0,
             'accuracy_max_m': MAX_ACCURACY_M,
             'drive': drive_status,
+            'trip': _trip_summary(app),
             'reconnecting': link_state.get('reconnecting', False),
             'last_disconnect_at': link_state.get('last_disconnect_at'),
             'reconnect_attempts': link_state.get('reconnect_attempts', 0),
@@ -222,6 +241,7 @@ def register_control_api(
             payload = body()
             place = payload.get('to') or payload.get('place') or payload
             lat, lng, label = resolve_place(place, geocoder)
+            _stop_active_trip(app)
             fix = position.note(lat, lng, source='teleport', device=device_info(), pan=True)
             push_device(fix)
             drive.stop(user=False)
@@ -238,6 +258,7 @@ def register_control_api(
     def automation_drive() -> Any:
         try:
             payload = body()
+            _stop_active_trip(app)
             if payload.get('accuracy_m') is not None:
                 position.set_accuracy(float(payload['accuracy_m']), device=device_info())
             start, end, label = resolve_endpoints(payload, position, geocoder)
@@ -357,6 +378,7 @@ def register_control_api(
 
     @app.route('/api/v1/clear', methods=['POST'])
     def automation_clear() -> Any:
+        _stop_active_trip(app)
         drive.stop(user=True)
         position.clear()
         if session.snapshot.connected:
